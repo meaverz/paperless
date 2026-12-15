@@ -1,6 +1,6 @@
 // Offline-Unterstützung: App-Dateien werden zwischengespeichert, damit die App
 // auch ohne Netz (z. B. auf dem Flohmarkt) startet. OneDrive-Anfragen gehen immer ins Netz.
-const CACHE = 'paperless-v4';
+const CACHE = 'paperless-v5';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

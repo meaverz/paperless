@@ -858,6 +858,7 @@ function renderSettings() {
       <p class="small muted">Jedes Gerät bekommt ein eigenes Kürzel. So entstehen auch dann eindeutige, fortlaufende Rechnungsnummern, wenn mehrere Geräte gleichzeitig offline auf dem Flohmarkt verkaufen. Beispiel: <b>${esc(nextInvoiceNumber())}</b></p>
       <div class="grid2">
         <label class="field">Geräte-Kürzel<input name="deviceCode" maxlength="3" value="${esc(d.deviceCode)}" pattern="[A-Za-z0-9]{1,3}"></label>
+        <label class="field">Darstellung<select id="theme-select"><option value="auto">Automatisch (wie Handy)</option><option value="light">Hell</option><option value="dark">Dunkel</option></select></label>
         <label class="field">Bon-Drucker Breite<select name="bonWidth"><option value="80" ${d.bonWidth === '80' ? 'selected' : ''}>80 mm</option><option value="58" ${d.bonWidth === '58' ? 'selected' : ''}>58 mm</option></select></label>
       </div>
       <button class="btn">Gerät speichern</button>
@@ -890,6 +891,8 @@ function renderSettings() {
       incomeCategories: lines(fd.incomeCategories).length ? lines(fd.incomeCategories) : DEFAULT_SETTINGS.incomeCategories });
     toast('Firmendaten gespeichert ✓');
   };
+  $('#theme-select').value = Theme.choice;
+  $('#theme-select').onchange = (e) => Theme.set(e.target.value);
   $('#dev').onsubmit = async (e) => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.target));
@@ -1230,8 +1233,31 @@ function bindOneDrive() {
   if ($('#odout')) $('#odout').onclick = odLogout;
 }
 
+/* ======================= Design (Hell / Dunkel) ======================= */
+const Theme = {
+  get choice() { try { return localStorage.getItem('theme') || 'auto'; } catch { return 'auto'; } },
+  media: window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null,
+  resolved() { const c = this.choice; return c === 'auto' ? (this.media?.matches ? 'dark' : 'light') : c; },
+  set(choice) { try { localStorage.setItem('theme', choice); } catch {} this.apply(); },
+  apply() {
+    const t = this.resolved();
+    document.documentElement.setAttribute('data-theme', t);
+    $('meta[name=theme-color]').setAttribute('content', t === 'dark' ? '#183f32' : '#1f5f4a');
+    const btn = $('#theme-toggle');
+    btn.textContent = t === 'dark' ? '☀️' : '🌙';
+    btn.title = t === 'dark' ? 'Helles Design' : 'Dunkles Design';
+    const sel = $('#theme-select'); if (sel) sel.value = this.choice;
+  },
+  init() {
+    this.apply();
+    this.media?.addEventListener?.('change', () => this.choice === 'auto' && this.apply());
+    $('#theme-toggle').onclick = () => { this.set(this.resolved() === 'dark' ? 'light' : 'dark'); toast(this.resolved() === 'dark' ? 'Dunkles Design' : 'Helles Design', 1200); };
+  },
+};
+
 /* ======================= Start ======================= */
 async function init() {
+  Theme.init();
   await loadAll();
   await odHandleRedirect().catch((e) => console.error(e));
   $('#nav-capture').onclick = () => capture('camera');
