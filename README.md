@@ -26,19 +26,14 @@ Alternativ gehen auch Netlify, Cloudflare Pages oder jeder andere Webspace mit H
 
 **Auf dem Handy installieren:** Seite öffnen. Auf dem iPhone in Safari *Teilen → Zum Home-Bildschirm*, auf Android in Chrome *⋮ → App installieren*.
 
-## 2. OneDrive einrichten (einmalig, ca. 5 Minuten)
+## 2. OneDrive verbinden
 
-Microsoft verlangt für jede App, die auf OneDrive zugreift, eine eigene, kostenlose „App-Registrierung“:
+Unter *Mehr → OneDrive-Synchronisierung* auf **Mit OneDrive verbinden** tippen und mit deinem Microsoft-Konto anmelden. Mehr ist nicht nötig.
+Auf jedem weiteren Gerät: mit **demselben** Microsoft-Konto verbinden und unter *Dieses Gerät* ein anderes Kürzel wählen (B, C, …).
 
-1. <https://entra.microsoft.com> öffnen und mit deinem Microsoft-Konto anmelden. Dann *Anwendungen → App-Registrierungen → Neue Registrierung*.
-2. Name: `Paperless`.
-   Unterstützte Kontotypen: **„Konten in einem beliebigen Organisationsverzeichnis und persönliche Microsoft-Konten“**.
-3. Umleitungs-URI: Plattform **„Single-Page-Anwendung (SPA)“**, Adresse = die URL deiner App, z. B. `https://DEIN-NAME.github.io/paperless/`. Diese URL wird dir in der App unter *Mehr → OneDrive* auch angezeigt.
-4. *Registrieren*, dann die **Anwendungs-ID (Client-ID)** kopieren.
-5. In der App unter *Mehr → OneDrive-Synchronisierung* die Client-ID einfügen und auf **Mit OneDrive verbinden** tippen.
-6. Auf jedem weiteren Gerät: App öffnen, dieselbe Client-ID eintragen, mit demselben Microsoft-Konto anmelden und ein **anderes Geräte-Kürzel** wählen (B, C, …).
+Die App bekommt nur Zugriff auf ihren eigenen Ordner `Apps/Paperless`, nicht auf deine übrigen Dateien.
 
-Die App bekommt nur Zugriff auf ihren eigenen Ordner `Apps/Paperless`, nicht auf deine übrigen Dateien. Der Ordnername entspricht dem Namen der App-Registrierung bei Microsoft.
+Technischer Hinweis: Die Client-ID der Microsoft-App-Registrierung „Paperless“ steht in `app.js` (`OD_CLIENT_DEFAULT`). Ziehst du die App auf eine andere Adresse um, muss diese Adresse in der Registrierung auf entra.microsoft.com als Umleitungs-URI (Plattform „Single-Page-Anwendung“) eingetragen werden.
 
 **So funktioniert der Sync:** Jede Änderung wird nach wenigen Sekunden hochgeladen, außerdem beim Öffnen der App und alle 5 Minuten. Offline erfasste Daten werden automatisch übertragen, sobald wieder Internet da ist. Bei Konflikten gewinnt der neuere Stand pro Eintrag.
 Hinweis: Microsoft beschränkt die Anmeldung bei solchen Browser-Apps auf 24 Stunden. Danach erscheint oben „🔑 Neu anmelden“. Ein Tipp genügt, deine Daten bleiben erhalten.

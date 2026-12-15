@@ -78,6 +78,10 @@ const DEFAULT_SETTINGS = {
   incomeCategories: ['Verkauf / Erlöse', 'Dienstleistung', 'Sonstige Einnahmen'],
 };
 const DEFAULT_DEVICE = { deviceCode: 'A', clientId: '', tenant: 'common', bonWidth: '80' };
+/** Client-ID der Microsoft-App-Registrierung „Paperless“. Sie ist nicht geheim, sie benennt nur die App.
+ *  Ist sie gesetzt, entfällt die Eingabe in den Einstellungen. */
+const OD_CLIENT_DEFAULT = 'f347e32a-ff3a-417c-a1c5-e850fcc2bc20';
+const odClientId = () => OD_CLIENT_DEFAULT || state.device.clientId;
 
 const state = {
   transactions: new Map(), invoices: new Map(), receipts: new Map(),
@@ -874,7 +878,7 @@ function renderSettings() {
       </div>
       <p class="small muted">Die CSV lässt sich in Excel öffnen und an Steuerbüro oder ELSTER-Hilfsprogramme weitergeben. Hinweis: Diese App ersetzt keine Steuerberatung.</p>
     </div>
-    <p class="small muted" style="text-align:center">Paperless · Daten werden lokal auf diesem Gerät gespeichert${state.device.clientId ? ' und mit OneDrive synchronisiert' : ''}.</p>
+    <p class="small muted" style="text-align:center">Paperless · Daten werden lokal auf diesem Gerät gespeichert${odClientId() ? ' und mit OneDrive synchronisiert' : ''}.</p>
   </div>`;
 
   $('#biz').onsubmit = async (e) => {
@@ -1037,12 +1041,12 @@ const OD = {
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
 async function odLogin() {
-  if (!state.device.clientId) { toast('Bitte zuerst die Client-ID eintragen.'); return; }
+  if (!odClientId()) { toast('Bitte zuerst die Client-ID eintragen.'); return; }
   const verifier = b64url(crypto.getRandomValues(new Uint8Array(48)));
   const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
   const st = b64url(crypto.getRandomValues(new Uint8Array(16)));
   localStorage.setItem('od_pkce', JSON.stringify({ verifier, state: st, hash: location.hash }));
-  const p = new URLSearchParams({ client_id: state.device.clientId, response_type: 'code', redirect_uri: OD.redirectUri(), scope: OD.scopes,
+  const p = new URLSearchParams({ client_id: odClientId(), response_type: 'code', redirect_uri: OD.redirectUri(), scope: OD.scopes,
     code_challenge: challenge, code_challenge_method: 'S256', state: st, response_mode: 'query', prompt: 'select_account' });
   location.href = `${OD.authority}/authorize?${p}`;
 }
@@ -1059,7 +1063,7 @@ async function odHandleRedirect() {
 }
 async function odTokenRequest(params) {
   const res = await fetch(`${OD.authority}/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: state.device.clientId, scope: OD.scopes, ...params }) });
+    body: new URLSearchParams({ client_id: odClientId(), scope: OD.scopes, ...params }) });
   const j = await res.json().catch(() => ({}));
   if (!res.ok) { console.warn('Token-Fehler', j); if (params.grant_type === 'authorization_code') toast('Anmeldung fehlgeschlagen: ' + (j.error_description || res.status), 8000); return null; }
   const auth = { access: j.access_token, refresh: j.refresh_token, expires: Date.now() + (j.expires_in - 120) * 1000 };
@@ -1113,7 +1117,7 @@ const Sync = {
     const card = $('#od'); if (card) { card.innerHTML = oneDriveCard(); bindOneDrive(); }
   },
   async run() {
-    if (!state.device.clientId || !(await idbGet('kv', 'auth'))) return this.status('off');
+    if (!odClientId() || !(await idbGet('kv', 'auth'))) return this.status('off');
     if (!navigator.onLine) return this.status('offline', 'Keine Internetverbindung – Änderungen werden später synchronisiert.');
     if (this.running) { this.again = true; return; }
     this.running = true; this.status('busy');
@@ -1203,14 +1207,14 @@ function oneDriveCard() {
   const connected = Sync.state !== 'off' && Sync.state !== 'auth';
   return `<h3>OneDrive-Synchronisierung</h3>
     <p class="small muted">Alle Buchungen, Rechnungen und Belegfotos werden im Ordner <b>Apps/Paperless</b> deines OneDrive gespeichert und auf allen Geräten abgeglichen, die du mit demselben Microsoft-Konto verbindest.</p>
-    ${!d.clientId ? `<details><summary class="small"><b>Einmalige Einrichtung (ca. 5 Minuten)</b></summary><ol class="small">
+    ${OD_CLIENT_DEFAULT ? '' : `${!d.clientId ? `<details><summary class="small"><b>Einmalige Einrichtung (ca. 5 Minuten)</b></summary><ol class="small">
       <li>Öffne <a href="https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" target="_blank" rel="noopener">Microsoft Entra → App-Registrierungen</a> und melde dich mit deinem Microsoft-Konto an.</li>
       <li>„Neue Registrierung“ → Name: <i>Paperless</i> → Kontotypen: <i>Konten in einem beliebigen Organisationsverzeichnis und persönliche Microsoft-Konten</i>.</li>
       <li>Umleitungs-URI: Plattform <b>Single-Page-Anwendung (SPA)</b>, Adresse: <code>${esc(OD.redirectUri())}</code></li>
       <li>„Registrieren“ → die <b>Anwendungs-ID (Client-ID)</b> kopieren und unten einfügen.</li>
     </ol></details>` : ''}
     <label class="field">Client-ID der App-Registrierung<input id="clientId" value="${esc(d.clientId)}" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"></label>
-    <div class="small muted">Umleitungs-URI: <code>${esc(OD.redirectUri())}</code></div>
+    <div class="small muted">Umleitungs-URI: <code>${esc(OD.redirectUri())}</code></div>`}
     <div class="row small"><span>Status:</span><b>${{ off: 'nicht verbunden', ok: 'verbunden ✓', busy: 'synchronisiere…', err: 'Fehler', auth: 'Anmeldung abgelaufen', offline: 'offline' }[Sync.state]}</b><span class="muted">${esc(Sync.msg)}</span></div>
     <div class="btn-row">
       ${connected ? '<button class="btn primary" id="odsync">⟳ Jetzt synchronisieren</button><button class="btn" id="odout">Abmelden</button>'
@@ -1218,9 +1222,10 @@ function oneDriveCard() {
     </div>`;
 }
 function bindOneDrive() {
-  const ci = $('#clientId'); if (!ci) return;
-  ci.onchange = async () => { await saveDevice({ clientId: ci.value.trim() }); toast('Client-ID gespeichert'); };
-  if ($('#odin')) $('#odin').onclick = async () => { await saveDevice({ clientId: ci.value.trim() }); odLogin(); };
+  if (!$('#od')) return;
+  const ci = $('#clientId');
+  if (ci) ci.onchange = async () => { await saveDevice({ clientId: ci.value.trim() }); toast('Client-ID gespeichert'); };
+  if ($('#odin')) $('#odin').onclick = async () => { if (ci) await saveDevice({ clientId: ci.value.trim() }); odLogin(); };
   if ($('#odsync')) $('#odsync').onclick = () => Sync.run();
   if ($('#odout')) $('#odout').onclick = odLogout;
 }
