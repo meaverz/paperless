@@ -74,6 +74,8 @@ const DEFAULT_SETTINGS = {
   taxNo: '', vatId: '', iban: '', bic: '', bank: '',
   kleinunternehmer: true, invoicePrefix: 'RE', paymentDays: 14,
   footerNote: 'Vielen Dank für Ihren Einkauf!',
+  // Logos: alle je verwendeten Logos bleiben erhalten, damit alte Rechnungen unverändert bleiben
+  logos: {}, logoId: null, logoOnBon: true,
   expenseCategories: ['Wareneinkauf', 'Material & Zubehör', 'Standgebühren', 'Fahrtkosten', 'Werbung', 'Verpackung & Porto', 'Büro & Software', 'Telefon & Internet', 'Gebühren & Bank', 'Sonstige Ausgaben'],
   incomeCategories: ['Verkauf / Erlöse', 'Dienstleistung', 'Sonstige Einnahmen'],
 };
@@ -736,7 +738,26 @@ function renderInvoiceForm(params) {
 }
 function sellerSnapshot() {
   const s = state.settings;
-  return { name: s.name, owner: s.owner, street: s.street, zip: s.zip, city: s.city, phone: s.phone, email: s.email, web: s.web, taxNo: s.taxNo, vatId: s.vatId, iban: s.iban, bic: s.bic, bank: s.bank, footerNote: s.footerNote };
+  return { name: s.name, owner: s.owner, street: s.street, zip: s.zip, city: s.city, phone: s.phone, email: s.email, web: s.web, taxNo: s.taxNo, vatId: s.vatId, iban: s.iban, bic: s.bic, bank: s.bank, footerNote: s.footerNote, logoId: s.logoId || null, logoOnBon: s.logoOnBon !== false };
+}
+const logoURL = (id) => (id && state.settings.logos?.[id]) || null;
+
+/** Logo verkleinern (max. 800 × 400 px), Transparenz bleibt als PNG erhalten. SVGs bleiben unverändert. */
+async function prepareLogo(file) {
+  if (file.type === 'image/svg+xml') {
+    if (file.size > 300 * 1024) throw new Error('Die SVG-Datei ist zu groß (max. 300 KB).');
+    return await blobToDataURL(file);
+  }
+  let bmp;
+  try { bmp = await createImageBitmap(file); }
+  catch { bmp = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Bild konnte nicht gelesen werden.')); i.src = URL.createObjectURL(file); }); }
+  const scale = Math.min(1, 800 / bmp.width, 400 / bmp.height);
+  const w = Math.max(1, Math.round(bmp.width * scale)), h = Math.max(1, Math.round(bmp.height * scale));
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  c.getContext('2d').drawImage(bmp, 0, 0, w, h);
+  let url = c.toDataURL('image/png');
+  if (url.length > 400 * 1024) url = c.toDataURL('image/webp', 0.9); // sehr große Logos kompakter speichern
+  return url;
 }
 
 /* ======================= Rechnungs-Layout & Druck ======================= */
@@ -754,7 +775,7 @@ function invoiceHTML(inv, mode) {
   if (mode === 'bon') {
     const w58 = state.device.bonWidth === '58' ? 'w58' : '';
     return `<div class="inv bon ${w58}">
-      <div class="c"><div class="biz-name">${esc(s.name || 'Firmenname')}</div>
+      <div class="c">${logoURL(s.logoId) && s.logoOnBon !== false ? `<img class="inv-logo" src="${logoURL(s.logoId)}" alt="">` : ''}<div class="biz-name">${esc(s.name || 'Firmenname')}</div>
       ${s.owner && s.owner !== s.name ? esc(s.owner) + '<br>' : ''}${esc(s.street)}<br>${esc(s.zip)} ${esc(s.city)}${s.phone ? '<br>Tel. ' + esc(s.phone) : ''}${taxLine ? '<br>' + taxLine : ''}</div>
       <hr><div class="c"><b>RECHNUNG</b></div>
       <div class="line"><span>Nr.</span><span>${esc(inv.number)}</span></div>
@@ -778,7 +799,7 @@ function invoiceHTML(inv, mode) {
 
   return `<div class="inv a4">
     <div class="inv-head">
-      <div><div class="biz-name">${esc(s.name || 'Firmenname')}</div>${s.owner && s.owner !== s.name ? `<div>Inh. ${esc(s.owner)}</div>` : ''}</div>
+      <div>${logoURL(s.logoId) ? `<img class="inv-logo" src="${logoURL(s.logoId)}" alt="Logo">` : ''}<div class="biz-name">${esc(s.name || 'Firmenname')}</div>${s.owner && s.owner !== s.name ? `<div>Inh. ${esc(s.owner)}</div>` : ''}</div>
       <div style="text-align:right">${esc(s.street)}<br>${esc(s.zip)} ${esc(s.city)}${s.phone ? '<br>' + esc(s.phone) : ''}${s.email ? '<br>' + esc(s.email) : ''}${s.web ? '<br>' + esc(s.web) : ''}</div>
     </div>
     <div class="sender-line">${esc([s.name, s.street, `${s.zip} ${s.city}`].filter((x) => x.trim()).join(' · '))}</div>
@@ -836,6 +857,18 @@ function renderSettings() {
     <h2>Einstellungen</h2>
     <form id="biz" class="card stack">
       <h3>Firmendaten (erscheinen auf Rechnungen)</h3>
+      <div class="logo-box">
+        <div class="logo-preview">${logoURL(s.logoId) ? `<img src="${logoURL(s.logoId)}" alt="Logo">` : '<span class="muted small">Kein Logo</span>'}</div>
+        <div class="stack grow">
+          <div class="btn-row">
+            <button type="button" class="btn" id="logo-up">🖼️ ${s.logoId ? 'Logo ändern' : 'Logo hochladen'}</button>
+            ${s.logoId ? '<button type="button" class="btn danger" id="logo-del">Entfernen</button>' : ''}
+          </div>
+          <label class="check small"><input type="checkbox" id="logo-bon" ${s.logoOnBon !== false ? 'checked' : ''}> Logo auch auf dem Bon drucken</label>
+          <span class="small muted">PNG, JPG oder SVG. Am besten mit transparentem oder weißem Hintergrund. Das Logo erscheint auf allen neuen Rechnungen.</span>
+        </div>
+      </div>
+      <input type="file" id="logo-input" accept="image/png,image/jpeg,image/webp,image/svg+xml" hidden>
       ${f('name', 'Firmen-/Geschäftsname *', 'required')}
       ${f('owner', 'Inhaber/in (Vor- und Nachname)')}
       ${f('street', 'Straße und Hausnummer')}
@@ -882,6 +915,21 @@ function renderSettings() {
     <p class="small muted" style="text-align:center">Paperless · Daten werden lokal auf diesem Gerät gespeichert${odClientId() ? ' und mit OneDrive synchronisiert' : ''}.</p>
   </div>`;
 
+  $('#logo-up').onclick = () => { $('#logo-input').value = ''; $('#logo-input').click(); };
+  $('#logo-input').onchange = async (e) => {
+    const file = e.target.files?.[0]; if (!file) return;
+    try {
+      const url = await prepareLogo(file);
+      const id = uid();
+      await saveSettings({ logos: { ...(state.settings.logos || {}), [id]: url }, logoId: id });
+      toast('Logo gespeichert ✓'); rerender();
+    } catch (err) { console.error(err); toast(err.message || 'Logo konnte nicht verarbeitet werden.', 4000); }
+  };
+  if ($('#logo-del')) $('#logo-del').onclick = async () => {
+    if (!confirm('Logo entfernen? Bereits erstellte Rechnungen behalten ihr Logo.')) return;
+    await saveSettings({ logoId: null }); toast('Logo entfernt'); rerender();
+  };
+  $('#logo-bon').onchange = async (e) => { await saveSettings({ logoOnBon: e.target.checked }); toast('Gespeichert'); };
   $('#biz').onsubmit = async (e) => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(e.target));
@@ -1025,10 +1073,15 @@ async function mergeRemote(remote) {
       if (!r || (l.updatedAt || 0) > (r.updatedAt || 0)) localNewer = true;
     }
   }
+  const localLogos = state.settings.logos || {};
   if (remote.settings && (remote.settings.updatedAt || 0) > (state.settings.updatedAt || 0)) {
     state.settings = { ...DEFAULT_SETTINGS, ...remote.settings };
-    await idbPut('kv', state.settings, 'settings');
   } else if ((state.settings.updatedAt || 0) > (remote.settings?.updatedAt || 0)) localNewer = true;
+  // Logos werden nie gelöscht, sondern immer zusammengeführt (alte Rechnungen verweisen darauf)
+  const allLogos = { ...(remote.settings?.logos || {}), ...localLogos, ...(state.settings.logos || {}) };
+  if (Object.keys(allLogos).some((k) => !(remote.settings?.logos || {})[k])) localNewer = true;
+  state.settings.logos = allLogos;
+  await idbPut('kv', state.settings, 'settings');
   return localNewer;
 }
 

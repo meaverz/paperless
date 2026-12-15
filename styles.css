@@ -254,3 +254,11 @@ input.amount { font-size: 1.4rem; font-weight: 650; text-align: right; }
 /* Rechnungen bleiben wie Papier: weiß mit schwarzer Schrift */
 :root[data-theme="dark"] .invoice-preview { color-scheme: light; }
 .receipts > p { grid-column: 1 / -1; margin: 0; }
+
+/* Logo */
+.logo-box { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+.logo-preview { width: 140px; height: 80px; border: 1px dashed var(--line); border-radius: 10px; background: #fff; display: grid; place-items: center; padding: 6px; flex: none; }
+.logo-preview img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.inv .inv-logo { display: block; max-width: 70mm; max-height: 24mm; object-fit: contain; margin-bottom: 6px; }
+.inv.bon .inv-logo { max-width: 46mm; max-height: 20mm; margin: 0 auto 6px; filter: grayscale(1) contrast(1.4); }
+.inv.bon.w58 .inv-logo { max-width: 36mm; }

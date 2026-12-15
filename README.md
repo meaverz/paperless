@@ -6,7 +6,7 @@ Eine Web-App (PWA) für Handy, Tablet und PC. Sie lässt sich wie eine normale A
 
 - **📷 Belege fotografieren oder als PDF hochladen:** Foto direkt mit der Handykamera aufnehmen oder Rechnungen als PDF (z. B. aus E-Mails) bzw. als Bild hochladen. Der Beleg wird gleich mit einer Buchung verknüpft. Du kannst Belege auch erst fotografieren und später zuordnen.
 - **📒 Buchungen:** Einnahmen und Ausgaben mit Kategorie, Zahlungsart und Belegen erfassen. Mit Filter, Suche und Hinweis auf „Ausgaben ohne Beleg“.
-- **🧾 Rechnungen:** Positionen eingeben, Summe wird automatisch berechnet. Drucken als **Bon** (Thermodrucker 58/80 mm) oder auf **A4** bzw. als PDF speichern. Bezahlte Rechnungen werden automatisch als Einnahme gebucht.
+- **🧾 Rechnungen:** Eigenes Logo (unter *Mehr → Firmendaten*) erscheint automatisch auf A4-Rechnung und Bon. Positionen eingeben, Summe wird automatisch berechnet. Drucken als **Bon** (Thermodrucker 58/80 mm) oder auf **A4** bzw. als PDF speichern. Bezahlte Rechnungen werden automatisch als Einnahme gebucht.
   - Hinweis nach § 19 UStG, fortlaufende Rechnungsnummern, Leistungsdatum
   - Jedes Gerät hat ein eigenes Kürzel (A, B, …). So bleiben die Nummern eindeutig, auch wenn mehrere Geräte gleichzeitig offline verkaufen.
   - Rechnungen lassen sich nach dem Erstellen nicht mehr ändern (GoBD). Bei Fehlern stornierst du und erstellst eine neue.
