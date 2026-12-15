@@ -4,7 +4,7 @@ Eine Web-App (PWA) für Handy, Tablet und PC. Sie lässt sich wie eine normale A
 
 ## Funktionen
 
-- **📷 Belege fotografieren:** Foto direkt mit der Handykamera aufnehmen. Der Beleg wird gleich mit einer Buchung verknüpft. Du kannst Belege auch erst fotografieren und später zuordnen.
+- **📷 Belege fotografieren oder als PDF hochladen:** Foto direkt mit der Handykamera aufnehmen oder Rechnungen als PDF (z. B. aus E-Mails) bzw. als Bild hochladen. Der Beleg wird gleich mit einer Buchung verknüpft. Du kannst Belege auch erst fotografieren und später zuordnen.
 - **📒 Buchungen:** Einnahmen und Ausgaben mit Kategorie, Zahlungsart und Belegen erfassen. Mit Filter, Suche und Hinweis auf „Ausgaben ohne Beleg“.
 - **🧾 Rechnungen:** Positionen eingeben, Summe wird automatisch berechnet. Drucken als **Bon** (Thermodrucker 58/80 mm) oder auf **A4** bzw. als PDF speichern. Bezahlte Rechnungen werden automatisch als Einnahme gebucht.
   - Hinweis nach § 19 UStG, fortlaufende Rechnungsnummern, Leistungsdatum

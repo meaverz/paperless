@@ -123,8 +123,10 @@ async function saveDevice(patch) {
 const urlCache = new Map();
 async function receiptURL(id) {
   if (urlCache.has(id)) return urlCache.get(id);
-  const blob = await idbGet('blobs', id);
+  let blob = await idbGet('blobs', id);
   if (!blob) return null;
+  const mime = state.receipts.get(id)?.mime;
+  if (mime && blob.type !== mime) blob = new Blob([blob], { type: mime });
   const url = URL.createObjectURL(blob);
   urlCache.set(id, url);
   return url;
@@ -153,12 +155,22 @@ async function compressImage(file, maxSide = 1800, quality = 0.8) {
   return { blob, w, h };
 }
 
+const MAX_PDF_MB = 20;
+const isPDF = (r) => r?.mime === 'application/pdf';
+const receiptExt = (r) => (isPDF(r) ? 'pdf' : 'jpg');
 async function addReceiptFromFile(file, transactionId = null) {
-  const { blob, w, h } = await compressImage(file);
   const id = uid();
-  await idbPut('blobs', blob, id);
   const tx = transactionId ? state.transactions.get(transactionId) : null;
-  const rec = { id, transactionId, date: tx?.date || todayISO(), createdAt: Date.now(), mime: 'image/jpeg', w, h, note: '' };
+  const rec = { id, transactionId, date: tx?.date || todayISO(), createdAt: Date.now(), note: '' };
+  if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '')) {
+    if (file.size > MAX_PDF_MB * 1024 * 1024) throw new Error(`Die PDF ist größer als ${MAX_PDF_MB} MB.`);
+    await idbPut('blobs', new Blob([file], { type: 'application/pdf' }), id);
+    Object.assign(rec, { mime: 'application/pdf', name: file.name || 'Beleg.pdf', size: file.size });
+  } else {
+    const { blob, w, h } = await compressImage(file);
+    await idbPut('blobs', blob, id);
+    Object.assign(rec, { mime: 'image/jpeg', w, h });
+  }
   await save('receipts', rec);
   return rec;
 }
@@ -185,7 +197,7 @@ async function onPicked(e) {
     else location.hash = `#/buchung/neu?receipt=${rec.id}`;
     toast('Beleg gespeichert ✓');
   } catch (err) {
-    console.error(err); toast('Bild konnte nicht verarbeitet werden.');
+    console.error(err); toast(err.message?.includes('PDF') ? err.message : 'Datei konnte nicht verarbeitet werden.', 4000);
   }
 }
 
@@ -328,7 +340,8 @@ function renderOverview() {
 
 function txItem(t) {
   const recs = receiptsOf(t.id);
-  const thumb = recs.length ? `<img class="thumb" data-receipt="${recs[0].id}" alt="">` : `<span class="thumb">${t.type === 'income' ? '💶' : '🧾'}</span>`;
+  const thumb = !recs.length ? `<span class="thumb">${t.type === 'income' ? '💶' : '🧾'}</span>`
+    : isPDF(recs[0]) ? '<span class="thumb pdf">PDF</span>' : `<img class="thumb" data-receipt="${recs[0].id}" alt="">`;
   const inv = t.invoiceId && state.invoices.get(t.invoiceId);
   const flags = [
     inv ? `<span class="badge">${esc(inv.number)}</span>` : '',
@@ -343,6 +356,18 @@ function bindCommon(root = view()) {
   $$('[data-go]', root).forEach((b) => (b.onclick = () => (location.hash = b.dataset.go)));
   $$('[data-act=photo]', root).forEach((b) => (b.onclick = () => capture('camera')));
   $$('.receipts img[data-receipt], img.zoom', root).forEach((img) => (img.onclick = () => openLightbox(img.src)));
+  $$('[data-pdf]', root).forEach((el) => (el.onclick = (e) => { e.preventDefault(); openPDF(el.dataset.pdf); }));
+}
+/** Vorschau-Kachel für einen Beleg: Foto oder PDF-Symbol */
+function receiptTile(r, { link = false } = {}) {
+  if (!isPDF(r)) return `<img data-receipt="${r.id}" alt="Beleg"${link ? ' style="cursor:pointer"' : ''}>`;
+  return `<span class="pdf-tile" ${link ? '' : `data-pdf="${r.id}"`} title="${esc(r.name || 'PDF')}"><b>PDF</b><small>${esc(r.name || 'Beleg.pdf')}</small></span>`;
+}
+async function openPDF(id) {
+  const url = await receiptURL(id);
+  if (!url) { toast('PDF wird noch synchronisiert…'); return; }
+  const w = window.open(url, '_blank');
+  if (!w) location.href = url;
 }
 function openLightbox(src) { const lb = $('#lightbox'); $('img', lb).src = src; lb.hidden = false; }
 
@@ -427,7 +452,7 @@ function renderBookingForm(id, params) {
       <label class="field">Notiz<textarea name="note">${esc(t.note || '')}</textarea></label>
     </div>
     <div class="card stack">
-      <div class="row between"><h3>Belege</h3><div class="row"><button type="button" class="btn small" id="cam">📷 Foto</button><button type="button" class="btn small" id="gal">🖼️ Datei</button></div></div>
+      <div class="row between"><h3>Belege</h3><div class="row"><button type="button" class="btn small" id="cam">📷 Foto</button><button type="button" class="btn small" id="gal">📄 Datei / PDF</button></div></div>
       <div class="receipts" id="rlist"></div>
     </div>
     <div class="btn-row">
@@ -449,7 +474,7 @@ function renderBookingForm(id, params) {
   const drawReceipts = async () => {
     const recs = receiptsOf(draftId);
     $('#rlist').innerHTML = recs.length
-      ? recs.map((r) => `<div class="r"><img data-receipt="${r.id}" alt="Beleg"><button type="button" class="x" data-unlink="${r.id}" title="Beleg entfernen">✕</button></div>`).join('')
+      ? recs.map((r) => `<div class="r">${receiptTile(r)}<button type="button" class="x" data-unlink="${r.id}" title="Beleg entfernen">✕</button></div>`).join('')
       : '<p class="muted small">Noch kein Beleg. Für Ausgaben solltest du immer einen Beleg ablegen.</p>';
     await hydrateImages($('#rlist'));
     bindCommon($('#rlist'));
@@ -496,12 +521,12 @@ function renderReceipts(_, params) {
   if (filter === 'offen') list = list.filter(isUnassigned);
   view().innerHTML = `<div class="stack">
     <div class="row between"><div class="seg"><a href="#/buchungen">Buchungen</a><a class="active" href="#/belege">Belege</a></div>
-      <div class="row"><button class="btn" id="gal">🖼️ Datei</button><button class="btn primary" id="cam">📷 Foto</button></div></div>
+      <div class="row"><button class="btn" id="gal">📄 Datei / PDF</button><button class="btn primary" id="cam">📷 Foto</button></div></div>
     <div class="seg"><a href="#/belege" class="${filter === 'alle' ? 'active' : ''}">Alle (${live('receipts').length})</a><a href="#/belege?filter=offen" class="${filter === 'offen' ? 'active' : ''}">Ohne Buchung (${live('receipts').filter(isUnassigned).length})</a></div>
     <p class="small muted">Tipp: Fotografiere Belege direkt beim Einkauf. Du kannst sie auch später einer Buchung zuordnen.</p>
     <div class="receipts gallery">${list.map((r) => {
       const t = !isUnassigned(r) && state.transactions.get(r.transactionId);
-      return `<a class="r" href="#/beleg/${r.id}"><img data-receipt="${r.id}" alt="Beleg" style="cursor:pointer">
+      return `<a class="r" href="#/beleg/${r.id}">${receiptTile(r, { link: true })}
         <span class="tag badge ${t ? '' : 'warn'}">${t ? fmtEUR(t.amount) : 'offen'}</span></a>`;
     }).join('') || '<p class="muted">Keine Belege vorhanden.</p>'}</div>
   </div>`;
@@ -517,16 +542,18 @@ function renderReceipt(id) {
   const candidates = live('transactions').filter((x) => x.id !== r.transactionId).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 100);
   view().innerHTML = `<div class="stack">
     <div class="row between"><h2>Beleg</h2><button class="btn small" onclick="history.back()">Zurück</button></div>
-    <div class="card" style="text-align:center"><img class="zoom" data-receipt="${r.id}" alt="Beleg" style="max-width:100%;max-height:60vh;border-radius:8px;cursor:zoom-in"></div>
+    <div class="card" style="text-align:center">${isPDF(r)
+      ? `<div class="pdf-big"><div class="pdf-tile big"><b>PDF</b></div><div><b>${esc(r.name || 'Beleg.pdf')}</b>${r.size ? `<div class="small muted">${(r.size / 1024 / 1024).toFixed(1).replace('.', ',')} MB</div>` : ''}</div><button class="btn primary" data-pdf="${r.id}">PDF öffnen</button></div>`
+      : `<img class="zoom" data-receipt="${r.id}" alt="Beleg" style="max-width:100%;max-height:60vh;border-radius:8px;cursor:zoom-in">`}</div>
     <div class="card stack">
-      <div class="small muted">Aufgenommen am ${new Date(r.createdAt).toLocaleString('de-DE')}</div>
+      <div class="small muted">${isPDF(r) ? 'Hochgeladen' : 'Aufgenommen'} am ${new Date(r.createdAt).toLocaleString('de-DE')}</div>
       ${t ? `<div>Zugeordnet zu: <ul class="list" style="margin-top:6px">${txItem(t)}</ul></div>` : `
         <button class="btn primary" data-go="#/buchung/neu?receipt=${r.id}">+ Neue Buchung mit diesem Beleg</button>
         ${candidates.length ? `<div class="row"><select id="assign" class="grow">${candidates.map((x) => `<option value="${x.id}">${fmtDate(x.date)} · ${esc(x.description || x.category)} · ${fmtEUR(x.amount)}</option>`).join('')}</select><button class="btn" id="doassign">Zuordnen</button></div>` : ''}`}
       <label class="field">Notiz<input id="rnote" value="${esc(r.note || '')}" placeholder="z. B. Quittung Baumarkt"></label>
       <div class="btn-row">
         ${t ? '<button class="btn" id="unlink">Zuordnung lösen</button>' : ''}
-        <a class="btn" id="dl" download="beleg-${r.date}.jpg">⬇︎ Herunterladen</a>
+        <a class="btn" id="dl" download="${esc(isPDF(r) ? r.name || `beleg-${r.date}.pdf` : `beleg-${r.date}.jpg`)}">⬇︎ Herunterladen</a>
         <button class="btn danger" id="del">Löschen</button>
       </div>
     </div>
@@ -881,7 +908,7 @@ function download(name, blob) {
 const csvCell = (v) => { const s = String(v ?? ''); return /[;"\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 function receiptFileName(r, t, idx) {
   const safe = (x) => String(x || '').replace(/[^\wäöüÄÖÜß-]+/g, '_').slice(0, 40);
-  return t ? `${t.date}_${t.type === 'income' ? 'E' : 'A'}_${safe(t.category)}_${fmtNum(t.amount)}EUR_${idx + 1}.jpg` : `${r.date}_ohne-Buchung_${r.id.slice(0, 6)}.jpg`;
+  return t ? `${t.date}_${t.type === 'income' ? 'E' : 'A'}_${safe(t.category)}_${fmtNum(t.amount)}EUR_${idx + 1}.${receiptExt(r)}` : `${r.date}_ohne-Buchung_${r.id.slice(0, 6)}.${receiptExt(r)}`;
 }
 function bookingsCSV(year) {
   const rows = [['Datum', 'Art', 'Kategorie', 'Beschreibung', 'Zahlungsart', 'Einnahme', 'Ausgabe', 'Rechnungsnr.', 'Belege', 'Notiz']];
@@ -1053,6 +1080,25 @@ async function graph(path, opts = {}) {
   if (!t) { const e = new Error('Nicht angemeldet'); e.auth = true; throw e; }
   return fetch('https://graph.microsoft.com/v1.0' + path, { ...opts, headers: { ...(opts.headers || {}), Authorization: 'Bearer ' + t } });
 }
+/** Datei hochladen: bis 4 MB direkt, größere Dateien (z. B. PDFs) in Teilen per Upload-Sitzung */
+async function odUpload(path, blob, mime) {
+  if (blob.size <= 4 * 1024 * 1024) {
+    const res = await graph(`${path}:/content`, { method: 'PUT', headers: { 'Content-Type': mime }, body: blob });
+    if (!res.ok) throw new Error(`Beleg-Upload fehlgeschlagen (${res.status})`);
+    return;
+  }
+  const s = await graph(`${path}:/createUploadSession`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ item: { '@microsoft.graph.conflictBehavior': 'replace' } }) });
+  if (!s.ok) throw new Error(`Upload-Sitzung fehlgeschlagen (${s.status})`);
+  const { uploadUrl } = await s.json();
+  const CHUNK = 10 * 327680; // Vielfaches von 320 KiB, wie von OneDrive verlangt
+  for (let start = 0; start < blob.size; start += CHUNK) {
+    const end = Math.min(start + CHUNK, blob.size);
+    // Die Upload-URL ist vorab autorisiert und bekommt keinen Authorization-Header
+    const res = await fetch(uploadUrl, { method: 'PUT', headers: { 'Content-Range': `bytes ${start}-${end - 1}/${blob.size}` }, body: blob.slice(start, end) });
+    if (!res.ok) throw new Error(`Beleg-Upload fehlgeschlagen (${res.status})`);
+  }
+}
 async function odLogout() { await idbDel('kv', 'auth'); await idbDel('kv', 'uploaded'); Sync.status('off'); toast('Von OneDrive abgemeldet'); rerender(); }
 
 const Sync = {
@@ -1105,7 +1151,7 @@ const Sync = {
     // 3. Bilder hoch- bzw. herunterladen
     const uploaded = new Set((await idbGet('kv', 'uploaded')) || []);
     for (const r of state.receipts.values()) {
-      const path = `${OD.root}:/belege/${r.id}.jpg`;
+      const path = `${OD.root}:/belege/${r.id}.${receiptExt(r)}`;
       if (r.deleted) {
         if (uploaded.has(r.id)) { await graph(path, { method: 'DELETE' }); uploaded.delete(r.id); }
         await idbDel('blobs', r.id); urlCache.delete(r.id);
@@ -1114,15 +1160,14 @@ const Sync = {
       if (uploaded.has(r.id)) continue;
       const blob = await idbGet('blobs', r.id);
       if (blob) {
-        const res = await graph(`${path}:/content`, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
-        if (!res.ok) throw new Error(`Bild-Upload fehlgeschlagen (${res.status})`);
+        await odUpload(path, blob, r.mime || 'image/jpeg');
         uploaded.add(r.id);
       } else {
         const res = await graph(path);
         if (res.ok) {
           const item = await res.json();
           const img = await (await fetch(item['@microsoft.graph.downloadUrl'])).blob();
-          await idbPut('blobs', img, r.id); uploaded.add(r.id);
+          await idbPut('blobs', new Blob([img], { type: r.mime || 'image/jpeg' }), r.id); uploaded.add(r.id);
         }
       }
       await idbPut('kv', [...uploaded], 'uploaded');
