@@ -1,4 +1,4 @@
-/* Belegbox – Belege, Buchungen, Rechnungen & OneDrive-Sync für Kleinunternehmer
+/* Paperless – Belege, Buchungen, Rechnungen & OneDrive-Sync für Kleinunternehmer
  * Reines HTML/JS, keine Abhängigkeiten. Daten liegen lokal in IndexedDB und werden
  * optional über Microsoft Graph in den App-Ordner von OneDrive synchronisiert.
  */
@@ -39,6 +39,7 @@ const STORES = ['transactions', 'invoices', 'receipts'];
 let dbp;
 function db() {
   if (!dbp) dbp = new Promise((res, rej) => {
+    // Interner Datenbankname bleibt 'belegbox', damit vorhandene Daten erhalten bleiben.
     const r = indexedDB.open('belegbox', 1);
     r.onupgradeneeded = () => {
       const d = r.result;
@@ -846,7 +847,7 @@ function renderSettings() {
       </div>
       <p class="small muted">Die CSV lässt sich in Excel öffnen und an Steuerbüro oder ELSTER-Hilfsprogramme weitergeben. Hinweis: Diese App ersetzt keine Steuerberatung.</p>
     </div>
-    <p class="small muted" style="text-align:center">Belegbox · Daten werden lokal auf diesem Gerät gespeichert${state.device.clientId ? ' und mit OneDrive synchronisiert' : ''}.</p>
+    <p class="small muted" style="text-align:center">Paperless · Daten werden lokal auf diesem Gerät gespeichert${state.device.clientId ? ' und mit OneDrive synchronisiert' : ''}.</p>
   </div>`;
 
   $('#biz').onsubmit = async (e) => {
@@ -960,15 +961,15 @@ async function exportBackup() {
   toast('Backup wird erstellt…');
   const images = {};
   for (const r of live('receipts')) { const b = await idbGet('blobs', r.id); if (b) images[r.id] = await blobToDataURL(b); }
-  const data = { app: 'belegbox', version: 1, exportedAt: new Date().toISOString(), settings: state.settings,
+  const data = { app: 'paperless', version: 1, exportedAt: new Date().toISOString(), settings: state.settings,
     transactions: [...state.transactions.values()], invoices: [...state.invoices.values()], receipts: [...state.receipts.values()], images };
-  download(`Belegbox-Backup_${todayISO()}.json`, new Blob([JSON.stringify(data)], { type: 'application/json' }));
+  download(`Paperless-Backup_${todayISO()}.json`, new Blob([JSON.stringify(data)], { type: 'application/json' }));
 }
 async function importBackup(e) {
   const file = e.target.files?.[0]; if (!file) return;
   try {
     const data = JSON.parse(await file.text());
-    if (data.app !== 'belegbox') throw new Error('Keine Belegbox-Sicherung');
+    if (data.app !== 'paperless' && data.app !== 'belegbox') throw new Error('Keine Paperless-Sicherung');
     if (!confirm('Backup einspielen? Vorhandene Daten werden zusammengeführt (neuere Stände gewinnen).')) return;
     for (const [id, url] of Object.entries(data.images || {})) if (!(await idbGet('blobs', id))) await idbPut('blobs', await (await fetch(url)).blob(), id);
     await mergeRemote(data);
@@ -1003,7 +1004,8 @@ const OD = {
   get authority() { return `https://login.microsoftonline.com/${state.device.tenant || 'common'}/oauth2/v2.0`; },
   redirectUri: () => location.origin + location.pathname,
   root: '/me/drive/special/approot',
-  dataFile: 'belegbox-daten.json',
+  dataFile: 'paperless-daten.json',
+  legacyDataFile: 'belegbox-daten.json', // alter Name, wird beim ersten Sync übernommen
 };
 const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
@@ -1089,7 +1091,11 @@ const Sync = {
     if (meta.ok) {
       const item = await meta.json(); etag = item.eTag;
       remote = await (await fetch(item['@microsoft.graph.downloadUrl'])).json();
-    } else if (meta.status !== 404) throw new Error(`OneDrive antwortet mit ${meta.status}`);
+    } else if (meta.status === 404) {
+      // Noch keine Datei unter neuem Namen: Datenstand aus der alten Datei übernehmen
+      const old = await graph(`${OD.root}:/${OD.legacyDataFile}`);
+      if (old.ok) remote = await (await fetch((await old.json())['@microsoft.graph.downloadUrl'])).json();
+    } else throw new Error(`OneDrive antwortet mit ${meta.status}`);
 
     // 2. Zusammenführen
     const before = JSON.stringify(remote);
@@ -1125,7 +1131,7 @@ const Sync = {
 
     // 4. Zusammengeführten Stand hochladen (nur wenn nötig)
     if (localNewer || !hadRemote) {
-      const payload = { app: 'belegbox', version: 1, updated: Date.now(), settings: state.settings,
+      const payload = { app: 'paperless', version: 1, updated: Date.now(), settings: state.settings,
         transactions: [...state.transactions.values()], invoices: [...state.invoices.values()], receipts: [...state.receipts.values()] };
       if (JSON.stringify(payload) !== before) {
         const headers = { 'Content-Type': 'application/json' };
@@ -1151,10 +1157,10 @@ function oneDriveCard() {
   const d = state.device;
   const connected = Sync.state !== 'off' && Sync.state !== 'auth';
   return `<h3>OneDrive-Synchronisierung</h3>
-    <p class="small muted">Alle Buchungen, Rechnungen und Belegfotos werden im Ordner <b>Apps/Belegbox</b> deines OneDrive gespeichert und auf allen Geräten abgeglichen, die du mit demselben Microsoft-Konto verbindest.</p>
+    <p class="small muted">Alle Buchungen, Rechnungen und Belegfotos werden im Ordner <b>Apps/Paperless</b> deines OneDrive gespeichert und auf allen Geräten abgeglichen, die du mit demselben Microsoft-Konto verbindest.</p>
     ${!d.clientId ? `<details><summary class="small"><b>Einmalige Einrichtung (ca. 5 Minuten)</b></summary><ol class="small">
       <li>Öffne <a href="https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" target="_blank" rel="noopener">Microsoft Entra → App-Registrierungen</a> und melde dich mit deinem Microsoft-Konto an.</li>
-      <li>„Neue Registrierung“ → Name: <i>Belegbox</i> → Kontotypen: <i>Konten in einem beliebigen Organisationsverzeichnis und persönliche Microsoft-Konten</i>.</li>
+      <li>„Neue Registrierung“ → Name: <i>Paperless</i> → Kontotypen: <i>Konten in einem beliebigen Organisationsverzeichnis und persönliche Microsoft-Konten</i>.</li>
       <li>Umleitungs-URI: Plattform <b>Single-Page-Anwendung (SPA)</b>, Adresse: <code>${esc(OD.redirectUri())}</code></li>
       <li>„Registrieren“ → die <b>Anwendungs-ID (Client-ID)</b> kopieren und unten einfügen.</li>
     </ol></details>` : ''}
