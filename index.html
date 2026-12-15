@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1f5f4a">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>Belegbox – Belege, Rechnungen & Finanzen</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1 id="title">Belegbox</h1>
+    <button id="sync-indicator" class="sync-indicator" title="OneDrive-Synchronisierung" hidden></button>
+  </header>
+
+  <main id="view" tabindex="-1"></main>
+
+  <nav class="bottomnav" aria-label="Hauptnavigation">
+    <a href="#/uebersicht" data-nav="uebersicht"><span class="ico">📊</span>Übersicht</a>
+    <a href="#/buchungen" data-nav="buchungen"><span class="ico">📒</span>Buchungen</a>
+    <button id="nav-capture" class="capture-btn" aria-label="Beleg fotografieren"><span>📷</span></button>
+    <a href="#/rechnungen" data-nav="rechnungen"><span class="ico">🧾</span>Rechnungen</a>
+    <a href="#/einstellungen" data-nav="einstellungen"><span class="ico">⚙️</span>Mehr</a>
+  </nav>
+
+  <!-- Kamera / Bildauswahl -->
+  <input type="file" id="camera-input" accept="image/*" capture="environment" hidden>
+  <input type="file" id="gallery-input" accept="image/*" hidden>
+  <input type="file" id="import-input" accept="application/json" hidden>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="lightbox" class="lightbox" hidden><img alt="Beleg"><button class="btn" data-close>Schließen</button></div>
+
+  <!-- Wird nur beim Drucken angezeigt -->
+  <div id="print-area"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
